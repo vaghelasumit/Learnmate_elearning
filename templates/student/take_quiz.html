@@ -1,0 +1,215 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Take Quiz - {{ quiz.quiz_title }}{% endblock %}
+
+{% block content %}
+<div class="container py-3">
+    <div class="row justify-content-center">
+        <div class="col-lg-8">
+
+            {% if security_settings.security_enabled and security_settings.fullscreen_required %}
+            <div id="quiz-security-gate" class="custom-card p-4 p-md-5 text-center shadow-sm mb-4">
+                <div class="mb-3">
+                    <span class="badge bg-primary-subtle px-3 py-2 rounded-pill">
+                        <i class="bi bi-shield-lock-fill me-1"></i> Protected Examination Mode
+                    </span>
+                </div>
+                <h3 class="fw-bold text-dark mb-2">{{ quiz.quiz_title }}</h3>
+                <p class="text-muted mb-4">
+                    Subject: <strong>{{ quiz.subject.subject_name }}</strong> &bull;
+                    {{ total_questions }} Questions &bull;
+                    Passing Score: {{ quiz.passing_marks }}/{{ total_questions }}
+                </p>
+
+                <div class="text-start bg-light border rounded p-3 p-md-4 mb-4 small">
+                    <h6 class="fw-bold text-dark mb-2">
+                        <i class="bi bi-info-circle-fill text-primary me-1"></i> Quiz Security Rules
+                    </h6>
+                    <ul class="mb-0 ps-3 text-secondary">
+                        <li class="mb-1"><strong>Full-Screen Required:</strong> Please enter full-screen mode before starting the quiz.</li>
+                        {% if security_settings.tab_switch_detection %}
+                        <li class="mb-1"><strong>Tab-Switch Monitoring:</strong> Switching tabs or minimizing the browser is recorded (Max allowed warnings: {{ security_settings.max_tab_switches }}).</li>
+                        {% endif %}
+                        {% if security_settings.block_shortcuts %}
+                        <li class="mb-1"><strong>Shortcut &amp; Copy Protection:</strong> Refresh, navigation shortcuts, right-click, and copying are disabled during the quiz.</li>
+                        {% endif %}
+                        <li><strong>Auto-Save Enabled:</strong> Your selected answers are saved automatically as you progress.</li>
+                    </ul>
+                </div>
+
+                <div id="fullscreen-unsupported-note" class="alert alert-warning small d-none mb-3">
+                    Your browser does not support automatic full-screen mode. You can still start the quiz with active security monitoring.
+                </div>
+
+                <div class="d-flex flex-column flex-sm-row justify-content-center gap-2">
+                    <a href="{% url 'course_detail' quiz.subject.subject_id %}?tab=quiz" class="btn btn-outline-secondary px-4">
+                        Back to Subject
+                    </a>
+                    <button type="button" id="start-protected-quiz-btn" class="btn btn-primary btn-lg px-4 fw-bold">
+                        <i class="bi bi-arrows-fullscreen me-2"></i>Enter Full-Screen &amp; Start Quiz
+                    </button>
+                </div>
+            </div>
+            {% endif %}
+
+            <div id="quiz-workspace" class="{% if security_settings.security_enabled and security_settings.fullscreen_required %}d-none{% endif %} {% if security_settings.security_enabled and security_settings.block_shortcuts %}quiz-protected-area{% endif %}">
+
+                <div class="custom-card p-3 mb-4 sticky-top bg-white border shadow-sm" style="top: 66px; z-index: 100;">
+                    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+                        <div>
+                            <span class="badge bg-primary mb-1">{{ quiz.subject.subject_name }}</span>
+                            <h4 class="fw-bold mb-0 text-dark">{{ quiz.quiz_title }}</h4>
+                            <small class="text-muted">Total Questions: {{ total_questions }} &bull; Passing Score: {{ quiz.passing_marks }}/{{ total_questions }}</small>
+                        </div>
+                        <div class="text-end">
+                            <div class="small text-muted fw-semibold">Time Remaining</div>
+                            <div class="fs-4 fw-bold text-danger" id="quiz-timer" data-minutes="{{ quiz_duration_minutes }}">
+                                {{ quiz_duration_minutes }}:00
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2 pt-2 border-top small">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <span id="answered-count" class="badge bg-primary-subtle px-2 py-1">0 / {{ total_questions }} Answered</span>
+                            <span id="autosave-status" class="text-muted fw-semibold">
+                                <i class="bi bi-shield-check me-1"></i>Auto-save ready
+                            </span>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <span id="fullscreen-status-badge" class="badge bg-light text-dark border px-2 py-1 d-none"></span>
+                            <button type="button" id="reenter-fullscreen-btn" class="btn btn-outline-primary btn-sm py-0 px-2 d-none">
+                                <i class="bi bi-arrows-fullscreen me-1"></i>Full-Screen
+                            </button>
+                            <span id="tab-switch-counter" class="badge bg-light text-dark border px-2 py-1 d-none">Tab Switches: 0</span>
+                        </div>
+                    </div>
+                </div>
+
+                <form method="POST" action="{% url 'submit_quiz' quiz.quiz_id %}" id="quiz-form">
+                    {% csrf_token %}
+                    <input type="hidden" name="attempt_id" value="{{ attempt.attempt_id }}">
+                    <input type="hidden" name="submission_token" value="{{ attempt.submission_token }}">
+                    <input type="hidden" name="auto_submitted" id="auto-submitted-input" value="0">
+
+                    {% for q in questions %}
+                    <div class="custom-card p-3 p-md-4 mb-4 shadow-sm quiz-question-card">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <span class="badge bg-secondary">Question {{ forloop.counter }} of {{ total_questions }}</span>
+                            <span class="text-muted small">Attempt #{{ attempt.attempt_id }}</span>
+                        </div>
+
+                        <h5 class="fw-bold text-dark mb-4">{{ q.question_text }}</h5>
+
+                        <div class="quiz-options">
+                            <label class="quiz-option-label {% if q.saved_answer == 'A' %}quiz-option-selected{% endif %}">
+                                <input type="radio" name="question_{{ q.question_id }}" value="A" class="form-check-input me-2" {% if q.saved_answer == 'A' %}checked{% endif %}>
+                                <span class="option-text"><strong>A.</strong> {{ q.option_a }}</span>
+                            </label>
+
+                            <label class="quiz-option-label {% if q.saved_answer == 'B' %}quiz-option-selected{% endif %}">
+                                <input type="radio" name="question_{{ q.question_id }}" value="B" class="form-check-input me-2" {% if q.saved_answer == 'B' %}checked{% endif %}>
+                                <span class="option-text"><strong>B.</strong> {{ q.option_b }}</span>
+                            </label>
+
+                            <label class="quiz-option-label {% if q.saved_answer == 'C' %}quiz-option-selected{% endif %}">
+                                <input type="radio" name="question_{{ q.question_id }}" value="C" class="form-check-input me-2" {% if q.saved_answer == 'C' %}checked{% endif %}>
+                                <span class="option-text"><strong>C.</strong> {{ q.option_c }}</span>
+                            </label>
+
+                            <label class="quiz-option-label {% if q.saved_answer == 'D' %}quiz-option-selected{% endif %}">
+                                <input type="radio" name="question_{{ q.question_id }}" value="D" class="form-check-input me-2" {% if q.saved_answer == 'D' %}checked{% endif %}>
+                                <span class="option-text"><strong>D.</strong> {{ q.option_d }}</span>
+                            </label>
+                        </div>
+                    </div>
+                    {% endfor %}
+
+                    <div class="custom-card p-3 p-md-4 text-center">
+                        <p class="text-muted small mb-3">
+                            <i class="bi bi-lock-fill me-1"></i>Once submitted, all answers are locked and cannot be edited.
+                        </p>
+                        <button type="button" id="open-submit-modal-btn" class="btn btn-success btn-lg px-5 fw-bold w-100 w-sm-auto">
+                            <i class="bi bi-check2-circle me-2"></i>Submit Quiz
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Security Warning Modal -->
+<div class="modal fade" id="securityWarningModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-danger shadow">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title fw-bold" id="securityWarningModalTitle">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>Quiz Security Warning
+                </h5>
+            </div>
+            <div class="modal-body">
+                <p class="fw-semibold text-dark mb-2" id="securityWarningModalBody"></p>
+                <div class="alert alert-warning small mb-0 d-none" id="securityWarningModalMeta"></div>
+            </div>
+            <div class="modal-footer flex-wrap gap-2">
+                <button type="button" class="btn btn-primary d-none" id="securityWarningPrimaryBtn">
+                    <i class="bi bi-arrows-fullscreen me-1"></i>Return to Full-Screen
+                </button>
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" id="securityWarningContinueBtn">
+                    I Understand, Continue Quiz
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Confirm Quiz Submission Modal -->
+<div class="modal fade" id="confirmSubmitModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content shadow">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold text-dark">
+                    <i class="bi bi-send-check-fill text-success me-2"></i>Confirm Quiz Submission
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-2" id="confirm-submit-summary"></p>
+                <p class="text-muted small mb-0">
+                    After submission, your answers will be locked, the timer will stop, and your final score will be saved.
+                </p>
+            </div>
+            <div class="modal-footer flex-wrap gap-2">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Review Answers</button>
+                <button type="button" class="btn btn-success fw-bold" id="confirm-submit-quiz-btn">
+                    Confirm &amp; Submit Quiz
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Security Toast Notification -->
+<div id="security-toast-banner" class="quiz-security-toast d-none">
+    <div class="alert alert-dark shadow-lg d-flex align-items-center mb-0 py-2 px-3 small">
+        <i class="bi bi-shield-exclamation text-warning fs-5 me-2"></i>
+        <span id="security-toast-text">Action blocked during quiz.</span>
+    </div>
+</div>
+
+<!-- Submitting Lock Overlay -->
+<div id="quiz-submitting-overlay" class="quiz-submitting-overlay d-none">
+    <div class="bg-white rounded-4 p-4 text-center shadow-lg" style="max-width: 380px; width: 100%;">
+        <div class="spinner-border text-primary mb-3" role="status"></div>
+        <h5 class="fw-bold text-dark mb-1">Submitting Quiz...</h5>
+        <p class="text-muted small mb-0" id="quiz-submitting-message">Locking your answers and calculating your score.</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script id="quiz-security-config" type="application/json">{{ security_config_json|safe }}</script>
+<script src="{% static 'js/quiz_security.js' %}?v=1.0"></script>
+{% endblock %}

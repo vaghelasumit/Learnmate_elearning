@@ -1,0 +1,315 @@
+{% extends 'base.html' %}
+
+{% block title %}Quiz Security Settings & Logs - Admin{% endblock %}
+
+{% block content %}
+<div class="container py-3">
+    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <div>
+            <h3 class="fw-bold mb-1 text-primary">
+                <i class="bi bi-shield-lock-fill me-2"></i>Quiz Security &amp; Anti-Cheating System
+            </h3>
+            <p class="text-muted small mb-0">Configure exam security policies, monitor quiz attempts, and review student violation logs</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{% url 'admin_manage_quizzes' %}" class="btn btn-outline-primary btn-sm">Manage Quizzes</a>
+            <a href="{% url 'admin_student_results' %}" class="btn btn-outline-info text-dark btn-sm">Student Results</a>
+            <a href="{% url 'admin_dashboard' %}" class="btn btn-outline-secondary btn-sm">Back to Dashboard</a>
+        </div>
+    </div>
+
+    <!-- Summary Metrics -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="stat-box">
+                <div class="stat-number fs-3">
+                    {% if settings_obj.security_enabled %}
+                    <span class="text-success">Active</span>
+                    {% else %}
+                    <span class="text-secondary">Off</span>
+                    {% endif %}
+                </div>
+                <div class="stat-label">Security Status</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="stat-box">
+                <div class="stat-number">{{ total_attempts }}</div>
+                <div class="stat-label">Total Attempts</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="stat-box">
+                <div class="stat-number text-warning">{{ in_progress_count }}</div>
+                <div class="stat-label">In Progress</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="stat-box">
+                <div class="stat-number text-danger">{{ total_violations }}</div>
+                <div class="stat-label">Total Violations</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <!-- Security Policy Settings Form -->
+        <div class="col-lg-4">
+            <div class="custom-card p-4">
+                <h5 class="fw-bold mb-3">
+                    <i class="bi bi-sliders text-primary me-2"></i>Quiz Security Settings
+                </h5>
+
+                {% if form.errors %}
+                <div class="alert alert-danger py-2 small mb-3">
+                    Please correct the errors in the security configuration below.
+                </div>
+                {% endif %}
+
+                <form method="POST">
+                    {% csrf_token %}
+
+                    <div class="form-check form-switch mb-3 p-3 border rounded bg-light">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <label class="form-check-label fw-bold text-dark mb-0" for="{{ form.security_enabled.id_for_label }}">
+                                Enable Quiz Security
+                            </label>
+                            {{ form.security_enabled }}
+                        </div>
+                        <small class="text-muted d-block mt-1">Master toggle for anti-cheating protections during quizzes.</small>
+                    </div>
+
+                    <div class="form-check form-switch mb-3 p-3 border rounded">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <label class="form-check-label fw-semibold text-dark mb-0" for="{{ form.tab_switch_detection.id_for_label }}">
+                                Tab-Switch Detection
+                            </label>
+                            {{ form.tab_switch_detection }}
+                        </div>
+                        <small class="text-muted d-block mt-1">Detect tab switches or window minimization and log violations.</small>
+                    </div>
+
+                    <div class="form-check form-switch mb-3 p-3 border rounded">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <label class="form-check-label fw-semibold text-dark mb-0" for="{{ form.fullscreen_required.id_for_label }}">
+                                Require Full-Screen Mode
+                            </label>
+                            {{ form.fullscreen_required }}
+                        </div>
+                        <small class="text-muted d-block mt-1">Prompt students to enter full-screen before starting and warn on exit.</small>
+                    </div>
+
+                    <div class="form-check form-switch mb-3 p-3 border rounded">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <label class="form-check-label fw-semibold text-dark mb-0" for="{{ form.block_shortcuts.id_for_label }}">
+                                Block Shortcuts &amp; Copy
+                            </label>
+                            {{ form.block_shortcuts }}
+                        </div>
+                        <small class="text-muted d-block mt-1">Block refresh/save/print shortcuts, right-click menu, and text copy.</small>
+                    </div>
+
+                    <div class="mb-3 p-3 border rounded">
+                        <label class="form-label fw-semibold text-dark" for="{{ form.max_tab_switches.id_for_label }}">
+                            Max Allowed Tab-Switch Warnings
+                        </label>
+                        {{ form.max_tab_switches }}
+                        <small class="text-muted d-block mt-1">Number of tab-switch warnings allowed before exceeding policy limit.</small>
+                    </div>
+
+                    <div class="form-check form-switch mb-4 p-3 border rounded bg-warning-subtle border-warning">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <label class="form-check-label fw-semibold text-dark mb-0" for="{{ form.auto_submit_on_max_violations.id_for_label }}">
+                                Auto-Submit on Max Violations
+                            </label>
+                            {{ form.auto_submit_on_max_violations }}
+                        </div>
+                        <small class="text-muted d-block mt-1">If enabled, automatically submits the quiz once tab switches exceed the maximum allowed warnings.</small>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100 fw-bold">
+                        <i class="bi bi-save me-1"></i> Save Security Settings
+                    </button>
+
+                    {% if settings_obj.updated_at %}
+                    <p class="text-muted small text-center mt-2 mb-0">
+                        Last updated: {{ settings_obj.updated_at|date:"d M Y, h:i A" }}
+                        {% if settings_obj.updated_by %} by {{ settings_obj.updated_by.username }}{% endif %}
+                    </p>
+                    {% endif %}
+                </form>
+            </div>
+        </div>
+
+        <!-- Monitoring & Logs -->
+        <div class="col-lg-8">
+            <!-- Filters -->
+            <div class="custom-card p-3 mb-4">
+                <form method="GET" class="row g-2 align-items-end">
+                    <div class="col-sm-4">
+                        <label class="form-label small fw-semibold mb-1">Student</label>
+                        <input type="text" name="student" class="form-control form-control-sm" placeholder="Username, name, or email" value="{{ student_filter }}">
+                    </div>
+                    <div class="col-sm-3">
+                        <label class="form-label small fw-semibold mb-1">Quiz</label>
+                        <select name="quiz_id" class="form-select form-select-sm">
+                            <option value="">All Quizzes</option>
+                            {% for q in quizzes %}
+                            <option value="{{ q.quiz_id }}" {% if quiz_filter == q.quiz_id|stringformat:"s" %}selected{% endif %}>{{ q.quiz_title }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-sm-3">
+                        <label class="form-label small fw-semibold mb-1">Violation Type</label>
+                        <select name="violation_type" class="form-select form-select-sm">
+                            <option value="">All Types</option>
+                            {% for key, label in violation_types %}
+                            <option value="{{ key }}" {% if violation_type_filter == key %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-sm-2 d-flex gap-1">
+                        <button type="submit" class="btn btn-primary btn-sm w-100">Filter</button>
+                        <a href="{% url 'admin_quiz_security' %}" class="btn btn-outline-secondary btn-sm">Reset</a>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Student Quiz Attempts & Timing -->
+            <div class="custom-card p-4 mb-4">
+                <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                    <h5 class="fw-bold mb-0">
+                        <i class="bi bi-clock-history text-primary me-2"></i>Student Quiz Attempts &amp; Timing
+                    </h5>
+                    <span class="badge bg-primary-subtle">Showing {{ attempts|length }} attempt(s)</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Attempt</th>
+                                <th>Student</th>
+                                <th>Quiz</th>
+                                <th>Start Time</th>
+                                <th>Submission Time</th>
+                                <th>Status</th>
+                                <th>Tab Switches</th>
+                                <th>FS Exits</th>
+                                <th>Score</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for a in attempts %}
+                            <tr>
+                                <td><strong>#{{ a.attempt_id }}</strong></td>
+                                <td>
+                                    <strong>{{ a.student.first_name|default:a.student.username }}</strong>
+                                    <div class="text-muted">ID: {{ a.student.id }} &bull; @{{ a.student.username }}</div>
+                                </td>
+                                <td>
+                                    <span class="fw-semibold">{{ a.quiz.quiz_title }}</span>
+                                    <div class="text-muted">{{ a.quiz.subject.subject_name }}</div>
+                                </td>
+                                <td>{{ a.start_time|default:a.attempt_date|date:"d M Y, h:i:s A" }}</td>
+                                <td>
+                                    {% if a.submission_time %}
+                                    {{ a.submission_time|date:"d M Y, h:i:s A" }}
+                                    {% elif a.is_submitted %}
+                                    {{ a.attempt_date|date:"d M Y, h:i:s A" }}
+                                    {% else %}
+                                    <span class="text-muted">Not submitted</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <span class="badge {% if a.status == 'Completed' %}bg-success{% elif a.status == 'Auto-Submitted' %}bg-warning text-dark{% elif a.status == 'In Progress' %}bg-info text-dark{% else %}bg-secondary{% endif %}">
+                                        {{ a.status }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="badge {% if a.tab_switch_count > 0 %}bg-danger{% else %}bg-light text-dark border{% endif %}">
+                                        {{ a.tab_switch_count }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="badge {% if a.fullscreen_exit_count > 0 %}bg-warning text-dark{% else %}bg-light text-dark border{% endif %}">
+                                        {{ a.fullscreen_exit_count }}
+                                    </span>
+                                </td>
+                                <td>
+                                    {% if a.result %}
+                                    <strong>{{ a.result.score }}/{{ a.result.total_marks }}</strong>
+                                    <div class="text-muted">{{ a.result.result_status }}</div>
+                                    {% else %}
+                                    <span class="text-muted">-</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                                <td colspan="9" class="text-center py-4 text-muted">No quiz attempts found.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Violation Logs -->
+            <div class="custom-card p-4">
+                <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                    <h5 class="fw-bold mb-0">
+                        <i class="bi bi-exclamation-octagon-fill text-danger me-2"></i>Student Violation Logs
+                    </h5>
+                    <div class="d-flex gap-2 small">
+                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Tab Switches: {{ tab_switch_violations }}</span>
+                        <span class="badge bg-warning-subtle text-dark border border-warning">FS Exits: {{ fullscreen_violations }}</span>
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Timestamp</th>
+                                <th>Student (ID)</th>
+                                <th>Quiz (ID)</th>
+                                <th>Attempt</th>
+                                <th>Violation Type</th>
+                                <th>#</th>
+                                <th>Details</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for v in violations %}
+                            <tr>
+                                <td>{{ v.timestamp|date:"d M Y, h:i:s A" }}</td>
+                                <td>
+                                    <strong>{{ v.student.first_name|default:v.student.username }}</strong>
+                                    <div class="text-muted">ID: {{ v.student.id }} (@{{ v.student.username }})</div>
+                                </td>
+                                <td>
+                                    {{ v.quiz.quiz_title }}
+                                    <div class="text-muted">Quiz ID: {{ v.quiz.quiz_id }}</div>
+                                </td>
+                                <td>{% if v.attempt %}#{{ v.attempt.attempt_id }}{% else %}-{% endif %}</td>
+                                <td>
+                                    <span class="badge {% if v.violation_type == 'tab_switch' %}bg-danger{% elif v.violation_type == 'fullscreen_exit' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
+                                        {{ v.get_violation_type_display }}
+                                    </span>
+                                </td>
+                                <td><strong>#{{ v.violation_number }}</strong></td>
+                                <td class="text-muted">{{ v.details|default:"-" }}</td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                                <td colspan="7" class="text-center py-4 text-muted">No security violations logged yet.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
